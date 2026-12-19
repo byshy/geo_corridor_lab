@@ -1,0 +1,28 @@
+name: geo_corridor_lab
+description: Draws routes and geofences on a map to test geo_corridor, and logs everything.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_local_notifications: ^22.1.0
+  flutter_map: ^8.4.0
+  geo_corridor:
+    path: ../geo_corridor
+  geofence_foreground_service: ^1.6.2
+  geolocator: ^14.2.0
+  latlong2: ^0.10.1
+  path_provider: ^2.1.7
+  share_plus: ^13.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
