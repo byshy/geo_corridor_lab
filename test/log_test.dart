@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_corridor/geo_corridor.dart';
+import 'package:geo_corridor_lab/active_route.dart';
 import 'package:geo_corridor_lab/log.dart';
 import 'package:geo_corridor_lab/store.dart';
 
@@ -49,7 +50,8 @@ void main() {
       ..fences = const [LabFence('lab/1', 'Home', GeoPoint(5, 6), 150)]
       ..settings = const CorridorSettings.walking()
       ..updateMode = LocationUpdateMode.off
-      ..passLocations = false;
+      ..passLocations = false
+      ..showFences = false;
     final copy = LabStore()
       ..read(jsonDecode(jsonEncode(store.toJson())) as Map<String, Object?>);
     expect(copy.toJson(), store.toJson());
@@ -59,7 +61,35 @@ void main() {
   });
 
   test('what the first version stored can still be read', () {
-    final json = LabStore().toJson()..remove('saved');
-    expect((LabStore()..read(json)).saved, isEmpty);
+    final json = LabStore().toJson()
+      ..remove('saved')
+      ..remove('showFences');
+    final store = LabStore()..read(json);
+    expect(store.saved, isEmpty);
+    expect(store.showFences, isTrue);
+  });
+
+  test('all geofences of a route are known before it starts', () {
+    // About 11.1 km: more geofences than are registered at once.
+    const route = [GeoPoint(0, 0), GeoPoint(0, 0.1)];
+    const settings = CorridorSettings.driving();
+    final fences = plannedFences(route, settings);
+    final keys = {for (final fence in fences) fence.key};
+    final last = (lengthOf(route) / settings.fenceSpacingMeters).ceil();
+    expect(last, greaterThan(settings.maxActiveFences));
+    expect(keys, {
+      for (var i = 0; i <= last; i++) FenceKey.route(i),
+      FenceKey.arrival,
+    });
+    expect(fences, hasLength(keys.length));
+    final start = fences.singleWhere((f) => f.key == FenceKey.route(0));
+    expect(start.center.distanceTo(route.first), lessThan(1));
+    expect(start.radiusMeters, settings.fenceRadiusMeters);
+
+    expect(plannedFences(const [], settings), isEmpty);
+    expect(
+      plannedFences(const [GeoPoint(1, 1), GeoPoint(1, 1)], settings),
+      isEmpty,
+    );
   });
 }

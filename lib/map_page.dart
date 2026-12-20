@@ -191,6 +191,16 @@ class _MapPageState extends State<MapPage> {
                     spacing: 12,
                     children: [
                       FloatingActionButton.small(
+                        heroTag: 'fences',
+                        tooltip: store.showFences
+                            ? 'Hide the geofences of the route'
+                            : 'Show the geofences of the route',
+                        onPressed: lab.toggleFences,
+                        child: Icon(
+                          store.showFences ? Icons.layers : Icons.layers_clear,
+                        ),
+                      ),
+                      FloatingActionButton.small(
                         heroTag: 'me',
                         tooltip: 'Where I am',
                         onPressed: _toMe,
@@ -222,6 +232,13 @@ class _MapPageState extends State<MapPage> {
     final active = lab.active;
     final here = lab.here;
     final draft = store.draft;
+    // Before the start all that will be used, then only the registered ones.
+    final routeFences = !store.showFences
+        ? const <Fence>[]
+        : lab.isFollowing
+        ? active?.fences ?? const <Fence>[]
+        : plannedFences(draft, store.settings);
+    final inside = lab.isFollowing ? active?.inside : null;
     return FlutterMap(
       mapController: _map,
       options: MapOptions(
@@ -245,13 +262,13 @@ class _MapPageState extends State<MapPage> {
         ),
         CircleLayer(
           circles: [
-            for (final fence in active?.fences ?? const <Fence>[])
+            for (final fence in routeFences)
               CircleMarker(
                 point: _onMap(fence.center),
                 radius: fence.radiusMeters,
                 useRadiusInMeter: true,
                 color:
-                    (active!.inside.contains(fence.key)
+                    (inside?.contains(fence.key) ?? false
                             ? Colors.green
                             : Colors.blue)
                         .withValues(alpha: 0.15),

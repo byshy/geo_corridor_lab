@@ -14,6 +14,25 @@ import 'package:path_provider/path_provider.dart';
 
 export 'package:geo_corridor/src/core/fence.dart';
 
+/// Every geofence the package will use along [points], also those it registers
+/// only later on the way. Empty when there is no route yet.
+List<Fence> plannedFences(List<GeoPoint> points, CorridorSettings settings) {
+  final RouteLine line;
+  try {
+    line = RouteLine(points);
+  } on ArgumentError {
+    return const []; // Fewer than two different points.
+  }
+  // At the end of the route, with room for all the fences behind it.
+  const all = 1 << 30;
+  return CorridorTracker(
+    line,
+    settings.copyWith(maxActiveFences: all, fencesBehind: all),
+  ).fences(
+    TrackerState(status: CorridorStatus.onRoute, windowCenter: line.length),
+  );
+}
+
 /// The saved state of the package.
 class ActiveRoute {
   ActiveRoute._(this.uid, this.points, this._line, this.fences, this.inside);

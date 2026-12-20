@@ -26,7 +26,8 @@ app open, turn off *Pass locations to the package* in the settings.
 
 On the map: indigo is the active route, red where you were, blue circles the geofences registered
 now (green inside: the package thinks you are in it), orange the one around you while off the route,
-purple your own geofences.
+purple your own geofences. Before you start, the blue circles are all the geofences the route will use,
+and the green one is the arrival. The layers button hides and shows the geofences of the route.
 
 ## The log
 

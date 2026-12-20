@@ -80,6 +80,9 @@ class LabStore {
   int intervalSeconds = 1;
   bool notify = true;
 
+  /// Whether the map shows the geofences of the route.
+  bool showFences = true;
+
   /// Whether the active route was started without giving the package the
   /// service, because geofences placed by hand need it too.
   bool labOwnsService = false;
@@ -115,6 +118,8 @@ class LabStore {
     passLocations = json['passLocations']! as bool;
     intervalSeconds = json['intervalSeconds']! as int;
     notify = json['notify']! as bool;
+    // Not there in older files.
+    showFences = json['showFences'] as bool? ?? true;
     labOwnsService = json['labOwnsService']! as bool;
   }
 
@@ -127,6 +132,7 @@ class LabStore {
     'passLocations': passLocations,
     'intervalSeconds': intervalSeconds,
     'notify': notify,
+    'showFences': showFences,
     'labOwnsService': labOwnsService,
   };
 

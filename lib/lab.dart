@@ -278,6 +278,14 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
     store.saved.remove(route);
   });
 
+  Future<void> toggleFences() => _edit(() {
+    store.showFences = !store.showFences;
+    FileLog.add(
+      'USER',
+      '${store.showFences ? 'show' : 'hide'} the geofences of the route',
+    );
+  });
+
   Future<void> saveSettings() => _edit(() {
     FileLog.add('USER', 'settings: ${jsonEncode(store.toJson())}');
     _updateStream();
