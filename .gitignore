@@ -49,3 +49,6 @@ app.*.map.json
 
 # Recordings of real drives: they contain exact locations.
 /drives/
+
+# Points to a local copy of geo_corridor.
+pubspec_overrides.yaml

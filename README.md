@@ -1,6 +1,6 @@
 # Geo Corridor Lab
 
-Tests [geo_corridor](../geo_corridor) on a real phone: draw one or more routes on a map, go
+Tests [geo_corridor](https://pub.dev/packages/geo_corridor) on a real phone: draw one or more routes on a map, go
 there, and share the log when something is wrong. The map is OpenStreetMap, without an API key.
 
 ## Install
@@ -11,6 +11,16 @@ Always in release mode: iOS does not start a debug app in the background.
 
 On the first start press **Fix** on every problem shown above the map. On iOS "always" can only be chosen in the
 settings the app opens.
+
+To test a local copy of geo_corridor, create a `pubspec_overrides.yaml`, which is not in git:
+
+```yaml
+dependency_overrides:
+  geo_corridor:
+    path: ../geo_corridor
+```
+
+Do not commit the `pubspec.lock` this changes.
 
 ## Test
 
@@ -37,6 +47,9 @@ the routes.
 
 ## The log
 
+> **The log contains exact locations**, with times: where you drove, and probably where you live. Do
+> not attach it to a public issue. Share only the lines that matter, without the coordinates.
+
 Each line: time, `app` or `bg` (the background handler) with the process id, kind, message.
 
 | Kind | |
@@ -62,3 +75,7 @@ It puts everything in one file in `drives/`, which is not in git. The app does n
 
 The log contains your locations. It stays on the phone until you share or fetch it. On Android it is
 in the shared storage, where other apps cannot read it but a computer with USB debugging can.
+
+## License
+
+Apache 2.0, see [LICENSE](LICENSE).

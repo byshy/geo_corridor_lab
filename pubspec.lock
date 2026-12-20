@@ -227,9 +227,10 @@ packages:
   geo_corridor:
     dependency: "direct main"
     description:
-      path: "../geo_corridor"
-      relative: true
-    source: path
+      name: geo_corridor
+      sha256: "06a85f17ec7d4260446ddba33211189aa066a256aa2f1cc3d5991208fa4c0af8"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.2.1"
   geoclue:
     dependency: transitive
