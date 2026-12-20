@@ -13,7 +13,7 @@ dependencies:
   flutter_map: ^8.4.0
   geo_corridor:
     path: ../geo_corridor
-  geofence_foreground_service: ^1.6.2
+  geofence_foreground_service: ^1.8.0
   geolocator: ^14.2.0
   latlong2: ^0.10.1
   path_provider: ^2.1.7

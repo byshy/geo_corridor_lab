@@ -21,6 +21,13 @@ class FileLog {
     _testDirectory = directory;
     final folder = await _directory();
     final file = File('${folder.path}/$role.log');
+    if (directory == null && Platform.isAndroid) {
+      final documents = await getApplicationDocumentsDirectory();
+      final old = Directory('${documents.path}/logs');
+      moveOld(role, old, folder);
+      // The background handler may not run for days.
+      if (role == 'app') moveOld('bg', old, folder);
+    }
     try {
       if (file.existsSync() && file.lengthSync() > _maxBytes) {
         file.renameSync('${folder.path}/$role.old.log');
@@ -29,11 +36,59 @@ class FileLog {
       // Goes on in the same file.
     }
     _instance = FileLog._(file, role);
+    if (Platform.isAndroid) {
+      _letComputerRead(file);
+      for (final other in folder.listSync().whereType<File>()) {
+        _letComputerRead(other);
+      }
+    }
   }
 
+  /// Android gives new files to the app alone. Their group, in this folder, is
+  /// the one adb is in.
+  static void _letComputerRead(File file) {
+    const groupMayRead = 0x20;
+    try {
+      if (!file.existsSync()) file.createSync();
+      if (file.statSync().mode & groupMayRead != 0) return;
+      Process.runSync('/system/bin/chmod', ['660', file.path]);
+    } on IOException {
+      // Only tool/pull_log.py needs it.
+    }
+  }
+
+  /// Earlier versions of the lab kept the log of [role] in [from].
+  static void moveOld(String role, Directory from, Directory to) {
+    if (from.path == to.path) return;
+    for (final name in ['$role.old.log', '$role.log']) {
+      try {
+        final old = File('${from.path}/$name');
+        final target = File('${to.path}/$name');
+        if (!old.existsSync() || target.existsSync()) continue;
+        // Another disk for Android, so it cannot be renamed.
+        old.copySync(target.path);
+        old.deleteSync();
+      } on FileSystemException {
+        // Stays where it is.
+      }
+    }
+  }
+
+  /// Where tool/pull_log.py can read it from a computer, also in release mode.
   static Future<Directory> _directory() async {
-    // Documents, so that on iOS the files are also visible in the Files app.
-    final base = _testDirectory ?? await getApplicationDocumentsDirectory();
+    final test = _testDirectory;
+    if (test == null && Platform.isAndroid) {
+      try {
+        final shared = await getExternalStorageDirectory();
+        if (shared != null) {
+          return await Directory('${shared.path}/logs').create(recursive: true);
+        }
+      } on Exception {
+        // The private folder is always there.
+      }
+    }
+    // On iOS the files are also visible in the Files app.
+    final base = test ?? await getApplicationDocumentsDirectory();
     return Directory('${base.path}/logs').create(recursive: true);
   }
 
@@ -99,7 +154,9 @@ class FileLog {
 
   static Future<void> clear() async {
     for (final file in (await _directory()).listSync().whereType<File>()) {
-      file.deleteSync();
+      // Not deleted: the background handler may have it open, and a new file
+      // would not be readable for a computer.
+      file.writeAsStringSync('');
     }
   }
 }

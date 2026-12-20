@@ -6,6 +6,7 @@ import 'package:geo_corridor/geo_corridor.dart';
 import 'log.dart';
 import 'notify.dart';
 import 'store.dart';
+import 'words.dart';
 
 const corridorService = 'geo_corridor_lab';
 
@@ -22,6 +23,8 @@ String describeEvent(CorridorEvent event) {
   return '${event.type.name} at ${event.distanceMeters.round()} of '
       '${event.routeLengthMeters.round()} m, '
       '${event.offsetMeters?.round() ?? '?'} m from the line, '
+      'route=${event.routeIndex}'
+      '${event.previousRouteIndex == null ? '' : ' after ${event.previousRouteIndex}'}, '
       'source=${event.source.name}, ${delay.toStringAsFixed(1)} s ago';
 }
 
@@ -34,19 +37,19 @@ void callbackDispatcher() {
   final ready = _prepare();
   GeoCorridor.handleBackground(
     onEvent: (event) async {
-      final store = await ready;
+      await ready;
+      // Read again: another route may have been started since.
+      final store = await _loadStore();
       FileLog.add('EVENT', describeEvent(event));
       if (store.notify) {
-        await notify(
-          'Route: ${event.type.name}',
-          '${event.distanceMeters.round()} of '
-              '${event.routeLengthMeters.round()} m, from a geofence',
-        );
+        await notify(titleOf(event, store), detailsOf(event));
       }
       return true;
     },
     onOtherGeofence: (event) async {
-      final store = await ready;
+      await ready;
+      // Read again: another route may have been started since.
+      final store = await _loadStore();
       final name = store.fences
           .where((fence) => fence.id == event.zoneId)
           .firstOrNull
@@ -68,7 +71,7 @@ void callbackDispatcher() {
   );
 }
 
-Future<LabStore> _prepare() async {
+Future<void> _prepare() async {
   // What the package says before the file is open must not get lost.
   final early = <String>[];
   GeoCorridor.logger = early.add;
@@ -93,6 +96,9 @@ Future<LabStore> _prepare() async {
   } catch (error) {
     FileLog.error('init notifications', error);
   }
+}
+
+Future<LabStore> _loadStore() async {
   try {
     return await LabStore.load();
   } catch (error) {

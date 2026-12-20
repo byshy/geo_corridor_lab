@@ -38,6 +38,12 @@ class _SettingsPageState extends State<SettingsPage> {
   };
   String? _error;
 
+  // Only kept when saved.
+  late var _passLocations = widget.lab.store.passLocations;
+  late var _notify = widget.lab.store.notify;
+  late var _seconds = widget.lab.store.intervalSeconds;
+  late var _mode = widget.lab.store.updateMode;
+
   @override
   void initState() {
     super.initState();
@@ -52,11 +58,23 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
-  void _show(CorridorSettings settings) {
-    settings.toJson().forEach((key, value) {
-      _fields[key]!.text = (value! as num).toStringAsFixed(0);
-    });
-  }
+  void _show(CorridorSettings settings) =>
+      _texts(settings).forEach((key, text) => _fields[key]!.text = text);
+
+  static Map<String, String> _texts(CorridorSettings settings) => {
+    for (final MapEntry(:key, :value) in settings.toJson().entries)
+      key: (value! as num).toStringAsFixed(0),
+  };
+
+  /// The preset all fields agree with, if there is one.
+  String? get _preset => _presets.entries
+      .where(
+        (preset) => _texts(
+          preset.value,
+        ).entries.every((e) => _fields[e.key]!.text == e.value),
+      )
+      .firstOrNull
+      ?.key;
 
   Future<void> _save() async {
     final lab = widget.lab;
@@ -67,7 +85,12 @@ class _SettingsPageState extends State<SettingsPage> {
               ? int.parse(value.text)
               : double.parse(value.text),
       })..validate();
-      lab.store.settings = settings;
+      lab.store
+        ..settings = settings
+        ..passLocations = _passLocations
+        ..notify = _notify
+        ..intervalSeconds = _seconds
+        ..updateMode = _mode;
     } on FormatException {
       setState(() => _error = 'Every field needs a number.');
       return;
@@ -81,72 +104,104 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final store = widget.lab.store;
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (widget.lab.isFollowing)
-            const Text('Route settings hold from the next route you start.'),
-          if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text('You are on a trip. The next one will use these.'),
             ),
+          Text('How you travel', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ListenableBuilder(
+            listenable: Listenable.merge(_fields.values),
+            builder: (context, _) => SegmentedButton<String>(
+              emptySelectionAllowed: true,
+              showSelectedIcon: false,
+              segments: [
+                for (final name in _presets.keys)
+                  ButtonSegment(value: name, label: Text(name)),
+              ],
+              selected: {?_preset},
+              onSelectionChanged: (names) {
+                if (names.isNotEmpty) _show(_presets[names.single]!);
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Pass locations to the package'),
+            title: const Text('Use live locations while the app is open'),
             subtitle: const Text(
-              'Turn off to test geofences alone, as when the app is closed',
+              'Off: only geofences, as when the app is closed',
             ),
-            value: store.passLocations,
-            onChanged: (value) => setState(() => store.passLocations = value),
+            value: _passLocations,
+            onChanged: (value) => setState(() => _passLocations = value),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Notify about every event'),
-            value: store.notify,
-            onChanged: (value) => setState(() => store.notify = value),
+            value: _notify,
+            onChanged: (value) => setState(() => _notify = value),
           ),
-          DropdownButtonFormField<int>(
-            decoration: const InputDecoration(labelText: 'A location every'),
-            initialValue: store.intervalSeconds,
-            items: [
-              for (final seconds in const [1, 2, 5, 10, 30])
-                DropdownMenuItem(value: seconds, child: Text('$seconds s')),
+          ExpansionTile(
+            title: const Text('Advanced'),
+            // Fields that are not there cannot be saved.
+            maintainState: true,
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 16),
+            shape: const Border(),
+            children: [
+              DropdownButtonFormField<int>(
+                decoration: const InputDecoration(
+                  labelText: 'Live location every',
+                ),
+                initialValue: _seconds,
+                items: [
+                  for (final seconds in const [1, 2, 5, 10, 30])
+                    DropdownMenuItem(value: seconds, child: Text('$seconds s')),
+                ],
+                onChanged: (value) => _seconds = value!,
+              ),
+              DropdownButtonFormField<LocationUpdateMode>(
+                decoration: const InputDecoration(
+                  labelText: 'Location use of the background service',
+                ),
+                initialValue: _mode,
+                items: [
+                  for (final mode in LocationUpdateMode.values)
+                    DropdownMenuItem(value: mode, child: Text(mode.name)),
+                ],
+                onChanged: (value) => _mode = value!,
+              ),
+              for (final MapEntry(:key, value: label) in _labels.entries)
+                TextField(
+                  controller: _fields[key],
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: label),
+                ),
             ],
-            onChanged: (value) => store.intervalSeconds = value!,
           ),
-          DropdownButtonFormField<LocationUpdateMode>(
-            decoration: const InputDecoration(
-              labelText: 'Location use of the background service',
-            ),
-            initialValue: store.updateMode,
-            items: [
-              for (final mode in LocationUpdateMode.values)
-                DropdownMenuItem(value: mode, child: Text(mode.name)),
-            ],
-            onChanged: (value) => store.updateMode = value!,
-          ),
-          const SizedBox(height: 24),
-          Wrap(
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              for (final MapEntry(:key, :value) in _presets.entries)
-                ActionChip(label: Text(key), onPressed: () => _show(value)),
+              if (_error != null)
+                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+              FilledButton(onPressed: _save, child: const Text('Save')),
             ],
           ),
-          for (final MapEntry(:key, value: label) in _labels.entries)
-            TextField(
-              controller: _fields[key],
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: label),
-            ),
-        ],
+        ),
       ),
     );
   }

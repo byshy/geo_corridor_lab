@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:geo_corridor/geo_corridor.dart';
 import 'package:geofence_foreground_service/constants/geofence_event_type.dart';
@@ -18,6 +17,7 @@ import 'device.dart';
 import 'log.dart';
 import 'notify.dart';
 import 'store.dart';
+import 'words.dart';
 
 /// Everything the app does. The pages only show it.
 class Lab extends ChangeNotifier with WidgetsBindingObserver {
@@ -50,16 +50,24 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
   bool get isFollowing =>
       progress != null && progress!.status != CorridorStatus.arrived;
 
-  double? get draftLength =>
-      store.draft.length < 2 ? null : lengthOf(store.draft);
-
-  /// Whether opening another route would lose the drawn one.
-  bool get isDraftUnsaved =>
-      store.draft.length > 1 &&
-      !store.saved.any((route) => listEquals(route.points, store.draft));
-
   /// iOS has room for 20 geofences, the ones placed by hand included.
   int get fenceLimit => Platform.isIOS ? 20 : 100;
+
+  /// The settings for the next route, with room left for the geofences placed
+  /// by hand.
+  CorridorSettings get _routeSettings => store.settings.copyWith(
+    maxActiveFences: math.min(
+      store.settings.maxActiveFences,
+      fenceLimit - store.fences.length,
+    ),
+  );
+
+  /// Whether there are too few geofences for the chosen routes.
+  bool get hasTooManyRoutes =>
+      store.chosen.length > 1 &&
+      !hasRoomFor([
+        for (final route in store.chosenRoutes) route.points,
+      ], _routeSettings);
 
   // ---- Starting up ------------------------------------------------------
 
@@ -70,13 +78,7 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
       events.insert(0, (event, here));
       // The background handler notifies about what geofences notice.
       if (store.notify && event.source == CorridorEventSource.location) {
-        unawaited(
-          notify(
-            'Route: ${event.type.name}',
-            '${event.distanceMeters.round()} of '
-                '${event.routeLengthMeters.round()} m, from a location',
-          ),
-        );
+        unawaited(notify(titleOf(event, store), detailsOf(event)));
       }
       unawaited(_afterEvent(event));
     });
@@ -216,7 +218,7 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
       '${next.latitude.toStringAsFixed(6)},${next.longitude.toStringAsFixed(6)} '
           '±${next.accuracy.round()} m, ${(next.speed * 3.6).round()} km/h, '
           'heading ${next.heading.round()}'
-          '${truth == null ? '' : ', really ${truth.offset.round()} m from the line at ${truth.along.round()} m'}'
+          '${truth == null ? '' : ', really ${_measureText(truth)}'}'
           '${fences.isEmpty ? '' : ', really in $fences'}'
           '${next.isMocked ? ', MOCKED' : ''}'
           '${store.passLocations ? '' : ', not passed on'}',
@@ -232,6 +234,13 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  static String _measureText(List<Measure> truth) => truth.length == 1
+      ? '${truth.single.offset.round()} m from the line at ${truth.single.along.round()} m'
+      : [
+          for (final (i, m) in truth.indexed)
+            '${m.offset.round()} m from route $i at ${m.along.round()} m',
+        ].join(' and ');
+
   LocationFix _fix(Position position) => LocationFix(
     point: GeoPoint(position.latitude, position.longitude),
     timestamp: position.timestamp,
@@ -240,42 +249,113 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---- Route ------------------------------------------------------------
 
-  Future<void> addPoint(GeoPoint point) => _edit(() {
-    FileLog.add('USER', 'route point ${store.draft.length + 1}: $point');
-    store.draft.add(point);
+  /// What [undo] goes back to. Not kept when the app is closed.
+  final List<List<GeoPoint>> _earlier = [];
+
+  bool get canUndo => _earlier.isNotEmpty;
+
+  /// Draws a new route.
+  Future<void> drawNew() => _draw(
+    Drawing(null, store.freeName('Route ${store.routes.length + 1}'), const []),
+  );
+
+  /// Draws [route] again, or with [asNew] another one that begins like it.
+  Future<void> drawFrom(LabRoute route, {bool asNew = false}) => _draw(
+    Drawing(
+      asNew ? null : route.id,
+      asNew ? store.freeName(route.name) : route.name,
+      route.points,
+    ),
+  );
+
+  Future<void> _draw(Drawing drawing) => _edit(() {
+    FileLog.add(
+      'USER',
+      'draw ${drawing.id == null ? 'a new route' : '"${drawing.name}"'}, '
+          'from ${drawing.points.length} points',
+    );
+    _earlier.clear();
+    store.drawing = drawing;
   });
 
-  Future<void> removePoint(int index) => _edit(() {
-    FileLog.add('USER', 'remove route point ${index + 1}');
-    store.draft.removeAt(index);
+  Future<void> addPoint(GeoPoint point) =>
+      _redraw('route point $point', (points) => [...points, point]);
+
+  Future<void> removePoint(int index) => _redraw(
+    'remove route point ${index + 1}',
+    (points) => [...points]..removeAt(index),
+  );
+
+  Future<void> removeFrom(int index) => _redraw(
+    'remove route points from ${index + 1}',
+    (points) => points.sublist(0, index),
+  );
+
+  Future<void> _redraw(
+    String what,
+    List<GeoPoint> Function(List<GeoPoint> points) change,
+  ) => _edit(() {
+    final drawing = store.drawing;
+    if (drawing == null) return;
+    FileLog.add('USER', what);
+    _earlier.add(drawing.points);
+    store.drawing = drawing.withPoints(change(drawing.points));
   });
 
-  Future<void> clearDraft() => _edit(() {
-    FileLog.add('USER', 'clear the drawn route');
-    store.draft.clear();
+  Future<void> undo() => _edit(() {
+    final drawing = store.drawing;
+    if (drawing == null || _earlier.isEmpty) return;
+    FileLog.add('USER', 'undo');
+    store.drawing = drawing.withPoints(_earlier.removeLast());
   });
 
-  Future<void> reverseDraft() => _edit(() {
-    FileLog.add('USER', 'reverse the drawn route');
-    store.draft = store.draft.reversed.toList();
+  Future<void> cancelDrawing() => _edit(() {
+    FileLog.add('USER', 'cancel drawing');
+    _earlier.clear();
+    store.drawing = null;
   });
 
-  /// Keeps the drawn route as [name], in place of one with the same name.
-  Future<void> saveDraft(String name) => _edit(() {
+  /// Saves the drawn route as [name]. A new one is chosen at once.
+  Future<void> finishDrawing(String name) => _edit(() {
+    final drawing = store.drawing;
+    if (drawing == null || drawing.points.length < 2) return;
     FileLog.add('USER', 'save the drawn route as "$name"');
-    store.saved
-      ..removeWhere((route) => route.name == name)
-      ..insert(0, SavedRoute(name, List.of(store.draft)));
+    final at = store.routes.indexWhere((route) => route.id == drawing.id);
+    if (at >= 0) {
+      store.routes[at] = store.routes[at].copyWith(
+        name: name,
+        points: drawing.points,
+      );
+    } else {
+      store.chosen.add(store.addRoute(name, drawing.points).id);
+    }
+    _earlier.clear();
+    store.drawing = null;
   });
 
-  Future<void> openSaved(SavedRoute route) => _edit(() {
-    FileLog.add('USER', 'open the saved route "${route.name}"');
-    store.draft = List.of(route.points);
+  /// Chooses [route] to be followed, after those chosen before, or not.
+  Future<void> toggleRoute(LabRoute route) => _edit(() {
+    if (!store.chosen.remove(route.id)) store.chosen.add(route.id);
+    FileLog.add('USER', 'chosen: ${store.chosenRoutes.map((r) => r.name)}');
   });
 
-  Future<void> deleteSaved(SavedRoute route) => _edit(() {
-    FileLog.add('USER', 'delete the saved route "${route.name}"');
-    store.saved.remove(route);
+  Future<void> renameRoute(LabRoute route, String name) => _edit(() {
+    FileLog.add('USER', 'rename "${route.name}" to "$name"');
+    _replace(route.copyWith(name: name));
+  });
+
+  Future<void> reverseRoute(LabRoute route) => _edit(() {
+    FileLog.add('USER', 'reverse "${route.name}"');
+    _replace(route.copyWith(points: route.points.reversed.toList()));
+  });
+
+  void _replace(LabRoute route) =>
+      store.routes[store.routes.indexWhere((r) => r.id == route.id)] = route;
+
+  Future<void> deleteRoute(LabRoute route) => _edit(() {
+    FileLog.add('USER', 'delete "${route.name}"');
+    store.routes.removeWhere((r) => r.id == route.id);
+    store.chosen.remove(route.id);
   });
 
   Future<void> toggleFences() => _edit(() {
@@ -303,29 +383,33 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
     final blocker = check!.problems.where((p) => p.blocks).firstOrNull;
     if (blocker != null) throw CorridorException(blocker.text);
 
-    store.labOwnsService = store.fences.isNotEmpty;
-    final room = fenceLimit - store.fences.length;
-    final settings = store.settings.copyWith(
-      maxActiveFences: math.min(store.settings.maxActiveFences, room),
-    );
+    final routes = store.chosenRoutes;
+    if (routes.isEmpty) throw const CorridorException('Choose a route first.');
+    store
+      ..labOwnsService = store.fences.isNotEmpty
+      ..followed = [for (final route in routes) route.label];
+    final settings = _routeSettings;
     FileLog.add(
       'ACTION',
       'start, labOwnsService=${store.labOwnsService}, '
           'mode=${store.updateMode.name}, passLocations=${store.passLocations}, '
-          'settings=${jsonEncode(settings.toJson())}, route=${[for (final p in store.draft) '${p.latitude},${p.longitude}']}',
+          'settings=${jsonEncode(settings.toJson())}, '
+          'routes=${[
+            for (final route in routes) '"${route.name}": ${[for (final p in route.points) '${p.latitude},${p.longitude}']}',
+          ]}',
     );
     await store.save();
     if (store.labOwnsService) await _startOwnService();
+    events.clear();
+    track.clear();
     final last = position;
     await _corridor.start(
-      route: List.of(store.draft),
+      routes: [for (final route in routes) route.points],
       settings: settings,
       service: store.labOwnsService ? null : serviceFor(store.updateMode),
       currentLocation: last == null ? null : _fix(last),
     );
     FileLog.add('ACTION', 'started');
-    events.clear();
-    track.clear();
   });
 
   Future<void> stopRoute() => _guard('stop', () async {
@@ -458,7 +542,11 @@ class Lab extends ChangeNotifier with WidgetsBindingObserver {
       await action();
     } catch (failure, stack) {
       FileLog.error(what, failure, stack);
-      error = failure is CorridorException ? failure.message : '$failure';
+      error = switch (failure) {
+        CorridorException() => failure.message,
+        ArgumentError() => '${failure.message}',
+        _ => '$failure',
+      };
     }
     busy = false;
     await refresh();

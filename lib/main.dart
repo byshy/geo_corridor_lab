@@ -51,7 +51,15 @@ class LabApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Geo Corridor Lab',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: Colors.indigo),
+    theme: ThemeData(
+      colorSchemeSeed: Colors.indigo,
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48)),
+      ),
+    ),
     home: MapPage(lab),
   );
 }

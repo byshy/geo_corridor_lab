@@ -116,16 +116,21 @@ class _LogPageState extends State<LogPage> {
       ),
       body: Column(
         children: [
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final name in _filters.keys)
-                ChoiceChip(
-                  label: Text(name),
-                  selected: name == _filter,
-                  onSelected: (_) => setState(() => _filter = name),
-                ),
-            ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              spacing: 8,
+              children: [
+                for (final name in _filters.keys)
+                  ChoiceChip(
+                    label: Text(name),
+                    showCheckmark: false,
+                    selected: name == _filter,
+                    onSelected: (_) => setState(() => _filter = name),
+                  ),
+              ],
+            ),
           ),
           Expanded(
             child: _loading
